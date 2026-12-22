@@ -151,35 +151,62 @@
     return h * 60 + m;
   }
 
+    let audioCtx = null;
+
   function playChime() {
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AudioCtx();
-      [523.25, 659.25, 783.99].forEach((freq, idx) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = "sine";
-        osc.frequency.value = freq;
-        const start = ctx.currentTime + idx * 0.14;
-        gain.gain.setValueAtTime(0.001, start);
-        gain.gain.exponentialRampToValueAtTime(0.14, start + 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.45);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(start);
-        osc.stop(start + 0.46);
-      });
+      if (!AudioCtx) return false;
+      if (!audioCtx || audioCtx.state === "closed") {
+        audioCtx = new AudioCtx();
+      }
+
+      const scheduleNotes = () => {
+        const startBase = audioCtx.currentTime + 0.01;
+        [523.25, 659.25, 783.99].forEach((freq, idx) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.value = freq;
+          const start = startBase + idx * 0.14;
+          gain.gain.setValueAtTime(0.001, start);
+          gain.gain.exponentialRampToValueAtTime(0.14, start + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.45);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(start);
+          osc.stop(start + 0.46);
+        });
+      };
+
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume().then(scheduleNotes).catch(() => {});
+      } else {
+        scheduleNotes();
+      }
+      return true;
     } catch {
-      // AudioContext unavailable until user gesture
+      return false;
     }
   }
 
-  function triggerNotification(title, body) {
-    playChime();
-    if ("Notification" in window && Notification.permission === "granted") {
+  function triggerNotification(title, body, { allowWhenDisabled = false } = {}) {
+  const canNotify = Boolean(state.remindersEnabled) || allowWhenDisabled;
+  if (!canNotify) return false;
+
+  playChime();
+  try {
+    if ("Notification" in window && Notification.permission === "granted" && state.remindersEnabled) {
       new Notification(title, { body });
+      return true;
     }
+  } catch {
+    // Blocked or unsupported
   }
+  return false;
+}
+
+
 
   function createDefaultState() {
     const todayKey = toDateKey();
@@ -207,6 +234,7 @@
       schedule: [],
       unscheduled: [],
       notifiedIds: [],
+      remindersEnabled: false,
       habits: createDefaultHabits(),
       goalsByDay: {
         0: [{ id: "g1", text: "Pick top 3 priorities", priority: "High", done: false }],
@@ -669,6 +697,11 @@
         ? h.logs.map(Boolean)
         : [false, false, false, false, false, false, false]
     }));
+      if (typeof merged.remindersEnabled !== "boolean") {
+  merged.remindersEnabled = false;
+}
+
+
     if (!Array.isArray(merged.slots)) merged.slots = base.slots;
     if (!Array.isArray(merged.tasks)) merged.tasks = base.tasks;
     if (!Array.isArray(merged.schedule)) merged.schedule = [];
@@ -1065,12 +1098,23 @@
     renderGoalsAndReflection();
   }
 
+    function renderReminderToggle() {
+    const btn = document.getElementById("enable-notify-btn");
+    if (!btn) return;
+    const on = Boolean(state.remindersEnabled);
+    btn.textContent = on ? "Disable Alerts" : "Enable Alerts";
+    btn.setAttribute("aria-pressed", String(on));
+    btn.classList.toggle("btn-danger-outline", on);
+    btn.classList.toggle("btn-outline", !on);
+  }
+
   function renderAll() {
     renderSlots();
     renderTasks();
     renderSchedule();
     renderAllHabits();
     renderHistoryView();
+    renderReminderToggle();
     updateLiveBanner();
   }
 
@@ -1081,6 +1125,7 @@
         syncCurrentWeekToHistory(state);
         saveState();
         renderAll();
+        return;
       }
     }
 
@@ -1105,7 +1150,7 @@
       tipEl.textContent = active.tackleGuide;
       cdEl.textContent = fmt(active.endMin * 60 - nowSec);
 
-      if (isSignedIn && !state.notifiedIds.includes(active.id)) {
+      if (isSignedIn && state.remindersEnabled && !state.notifiedIds.includes(active.id)) {
         state.notifiedIds.push(active.id);
         saveState();
         triggerNotification(`Time for: ${active.title}`, active.tackleGuide);
@@ -1125,6 +1170,7 @@
       cdEl.textContent = "--:--";
     }
   }
+
 
   /* ---------------- EVENT BINDINGS ---------------- */
   function bindEvents() {
@@ -1211,19 +1257,55 @@
       renderHistoryView();
     });
 
-    document.getElementById("enable-notify-btn").addEventListener("click", async () => {
-      if (!("Notification" in window)) return showToast("Browser notifications are not supported here.");
-      const perm = await Notification.requestPermission();
-      showToast(perm === "granted" ? "Desktop alerts enabled." : "Alerts blocked — using in-page chime and notices.");
+         document.getElementById("enable-notify-btn")?.addEventListener("click", async () => {
+      if (state.remindersEnabled) {
+        state.remindersEnabled = false;
+        renderReminderToggle();
+        saveState();
+        showToast("Reminders disabled.");
+        return;
+      }
+
+      if (!("Notification" in window)) {
+        state.remindersEnabled = true;
+        renderReminderToggle();
+        saveState();
+        showToast("In-page reminders and chime enabled (desktop alerts unsupported here).");
+        return;
+      }
+
+      let perm = Notification.permission;
+      if (perm === "default") {
+        try {
+          perm = await Notification.requestPermission();
+        } catch {
+          perm = Notification.permission;
+        }
+      }
+
+      state.remindersEnabled = true;
+      renderReminderToggle();
+      saveState();
+      showToast(
+        perm === "granted"
+          ? "Reminders enabled."
+          : "Desktop alerts blocked in browser — using in-page alerts and chime."
+      );
     });
 
-    document.getElementById("test-reminder-btn").addEventListener("click", () => {
+    document.getElementById("test-reminder-btn")?.addEventListener("click", () => {
       const sample = state.schedule.find((b) => !b.done);
       const title = sample ? `Next: ${sample.title}` : "DayPilot reminder test";
       const body = sample ? sample.tackleGuide : "Your reminder chime and notification are working.";
-      triggerNotification(title, body);
-      showToast(`${title} — ${body}`);
+      const desktopSent = triggerNotification(title, body);
+      const note = !state.remindersEnabled
+        ? " (Auto-alerts are currently disabled.)"
+        : desktopSent
+          ? ""
+          : " (Desktop pop-ups are off — showing in-page alert.)";
+      showToast(`${title} — ${body}${note}`);
     });
+
 
     document.getElementById("slot-form").addEventListener("submit", (e) => {
       e.preventDefault();
