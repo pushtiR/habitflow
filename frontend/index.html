@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DayPilot — Planner &amp; Habit Notebook</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Source+Sans+3:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">DP</div>
+        <div>
+          <h1>HabitFlow &amp; DayPilot</h1>
+          <p class="subtitle">Daily planning, workload splitting, and calm habit tracking</p>
+        </div>
+      </div>
+
+      <nav class="tabs" role="tablist" aria-label="Workspace sections">
+        <button class="tab-btn active" data-tab="planner" role="tab" aria-selected="true">Day Planner</button>
+        <button class="tab-btn" data-tab="habits" role="tab" aria-selected="false">Habits &amp; Check-In</button>
+        <button class="tab-btn" data-tab="history" role="tab" aria-selected="false">History</button>
+
+      </nav>
+
+      <div class="topbar-actions">
+        <span id="live-clock" class="mono-pill" aria-label="Current time">--:--:--</span>
+        <button id="enable-notify-btn" class="btn btn-outline btn-sm" type="button">Enable Alerts</button>
+        <button id="test-reminder-btn" class="btn btn-outline btn-sm" type="button">Test Reminder</button>
+        <span id="user-badge" class="user-pill hidden" title="Signed-in account"></span>
+        <button id="logout-btn" class="btn btn-danger-outline btn-sm hidden" type="button">Log out</button>
+      </div>
+    </header>
+
+    <!-- Live Next-Up Strip -->
+    <section id="next-up-banner" class="next-up-banner" aria-live="polite">
+      <div class="next-up-left">
+        <span id="next-up-status" class="status-tag">STANDBY</span>
+        <div class="next-up-text">
+          <h2 id="next-up-title">No scheduled blocks yet</h2>
+          <p id="next-up-tip">Add your free time windows and tasks below, then generate your plan for the day.</p>
+        </div>
+      </div>
+      <div class="next-up-right">
+        <span class="countdown-label">Countdown</span>
+        <div id="next-up-countdown" class="countdown-value">--:--</div>
+      </div>
+    </section>
+
+    <!-- TAB 1: DAY PLANNER -->
+    <main id="tab-planner" class="tab-panel active">
+      <div class="planner-grid">
+        <div class="stack-col">
+          <!-- Free Time Slots -->
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h3>1. Available Time Slots</h3>
+                <p class="section-desc">Enter the open windows you have today.</p>
+              </div>
+            </div>
+            <form id="slot-form" class="stack-form">
+              <div class="time-pair">
+                <div class="field">
+                  <label class="field-label" for="slot-start">From</label>
+                  <input type="time" id="slot-start" required />
+                </div>
+                <span class="time-dash" aria-hidden="true">–</span>
+                <div class="field">
+                  <label class="field-label" for="slot-end">To</label>
+                  <input type="time" id="slot-end" required />
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="field flex-grow">
+                  <label class="field-label" for="slot-label">Window label (optional)</label>
+                  <input type="text" id="slot-label" maxlength="80" placeholder="e.g., Morning desk block" />
+                </div>
+                <button type="submit" class="btn btn-primary align-end">Add slot</button>
+              </div>
+            </form>
+            <ul id="slot-list" class="item-list"></ul>
+          </section>
+
+          <!-- Tasks & Workloads -->
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h3>2. Tasks to Fit In</h3>
+                <p class="section-desc">If a task is longer than one slot, it is split automatically across multiple slots.</p>
+              </div>
+            </div>
+            <form id="task-form" class="stack-form">
+              <div class="field">
+                <label class="field-label" for="task-title">Task name</label>
+                <input type="text" id="task-title" maxlength="140" placeholder="e.g., Draft architecture report" required />
+              </div>
+              <div class="form-row">
+                <div class="field">
+                  <label class="field-label" for="task-duration">Minutes needed</label>
+                  <input type="number" id="task-duration" min="10" max="720" step="5" value="60" required />
+                </div>
+                <div class="field">
+                  <label class="field-label" for="task-priority">Priority</label>
+                  <select id="task-priority">
+                    <option value="High">High</option>
+                    <option value="Med" selected>Medium</option>
+                    <option value="Low">Low</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label class="field-label" for="task-habit-link">Connect to a daily habit (optional)</label>
+                <select id="task-habit-link">
+                  <option value="">No linked habit</option>
+                </select>
+              </div>
+              <button type="submit" class="btn btn-primary">Add task</button>
+            </form>
+            <ul id="task-list" class="item-list"></ul>
+          </section>
+        </div>
+
+        <!-- Generated Schedule -->
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h3>3. Your Schedule for Today</h3>
+              <p class="section-desc">Chronological blocks with split guidance when a workload spans multiple slots.</p>
+            </div>
+            <button id="generate-schedule-btn" class="btn btn-primary" type="button">Generate Schedule</button>
+          </div>
+          <div id="schedule-summary" class="schedule-summary"></div>
+          <div id="schedule-timeline" class="timeline"></div>
+          <div id="unscheduled-warning" class="warning-box hidden"></div>
+        </section>
+      </div>
+    </main>
+
+    <!-- TAB 2: HABITS & DAILY CHECK-IN -->
+    <main id="tab-habits" class="tab-panel">
+      <!-- Summary Strip -->
+      <section class="stats-row" aria-label="Weekly summary metrics">
+        <div class="stat-card">
+          <span class="stat-label">Weekly average</span>
+          <strong id="stat-weekly-pct" class="stat-value">0%</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Active streak</span>
+          <strong id="stat-streak" class="stat-value">0 days</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Done today</span>
+          <strong id="stat-today" class="stat-value">0 / 0</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Days at 80%+</span>
+          <strong id="stat-benchmark" class="stat-value">0 / 7</strong>
+        </div>
+      </section>
+
+      <div class="habits-grid">
+        <!-- Left Column -->
+        <div class="stack-col">
+          <!-- Section A: Weekly Habit Matrix -->
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h3>Weekly Habit Matrix</h3>
+                <p class="section-desc">Track repeating routines Monday through Sunday. Click any square to check it off.</p>
+              </div>
+              <div class="header-tools">
+                <button id="copy-report-btn" class="btn btn-outline btn-sm" type="button">Copy weekly report</button>
+                <button id="reset-habits-btn" class="btn btn-outline btn-sm" type="button">Reset defaults</button>
+              </div>
+            </div>
+
+            <div class="filter-group mb-sm" id="category-filters" role="group" aria-label="Filter habits by category">
+              <button class="chip active" data-cat="All" type="button">All</button>
+              <button class="chip" data-cat="Health" type="button">Health</button>
+              <button class="chip" data-cat="Focus" type="button">Focus</button>
+              <button class="chip" data-cat="Growth" type="button">Growth</button>
+              <button class="chip" data-cat="Mindset" type="button">Mindset</button>
+            </div>
+
+            <div class="table-wrap">
+              <table class="habit-table">
+                <thead>
+                  <tr id="habit-matrix-head"></tr>
+                </thead>
+                <tbody id="habit-matrix-body"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- Section B: Dedicated "Add a New Habit" Card -->
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h3>Add a New Habit</h3>
+                <p class="section-desc">Create a custom routine to track every week in the matrix above.</p>
+              </div>
+            </div>
+
+            <form id="habit-form" class="stack-form">
+              <div class="form-row">
+                <div class="field flex-grow">
+                  <label class="field-label" for="habit-name">Habit name</label>
+                  <input type="text" id="habit-name" maxlength="60" placeholder="e.g., 15-minute morning walk" required />
+                </div>
+                <div class="field">
+                  <label class="field-label" for="habit-category">Category</label>
+                  <select id="habit-category">
+                    <option value="Health">Health</option>
+                    <option value="Focus">Focus</option>
+                    <option value="Growth">Growth</option>
+                    <option value="Mindset">Mindset</option>
+                  </select>
+                </div>
+                <div class="field field-compact">
+                  <label class="field-label" for="habit-target">Days / wk</label>
+                  <input type="number" id="habit-target" min="1" max="7" value="7" required />
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div class="field flex-grow">
+                  <span class="field-label">Icon</span>
+                  <div class="emoji-row">
+                    <div id="emoji-picker" class="emoji-picker" role="group" aria-label="Choose an icon"></div>
+                    <input type="text" id="habit-icon" class="emoji-custom" value="🎯" maxlength="2" aria-label="Custom emoji icon" />
+                  </div>
+                </div>
+                <div class="field">
+                  <span class="field-label">Color label</span>
+                  <div id="swatch-picker" class="swatch-picker" role="group" aria-label="Choose a color label"></div>
+                  <input type="hidden" id="habit-color" value="forest" />
+                </div>
+              </div>
+
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Add habit to matrix</button>
+              </div>
+            </form>
+
+            <div class="preset-block">
+              <span class="field-label">Or quick-add a common daily habit</span>
+              <div id="preset-shelf" class="preset-shelf"></div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Right Column -->
+        <div class="stack-col">
+          <!-- Weekly Consistency Chart -->
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h3>Weekly Consistency</h3>
+                <p class="section-desc">Percentage of habits finished each day. Dashed line marks 80%.</p>
+              </div>
+              <div class="chart-toggle" role="group" aria-label="Chart view">
+                <button class="chip active" data-chart="bars" type="button">Bars</button>
+                <button class="chip" data-chart="trend" type="button">Trend</button>
+              </div>
+            </div>
+            <div id="streak-chart-container" class="chart-container"></div>
+          </section>
+
+          <!-- Daily Check-In & Notes -->
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h3>Daily Check-In &amp; Notes</h3>
+                <p class="section-desc">
+                  Separate from your repeating habits — capture one-off errands for a specific day and a quick end-of-day journal note.
+                </p>
+              </div>
+            </div>
+
+            <div id="day-selector" class="day-selector" role="tablist" aria-label="Select day of the week"></div>
+
+            <div class="subsection">
+              <div class="subsection-head">
+                <h4 id="goal-day-heading">One-off reminders</h4>
+                <span class="hint">Won't appear in your weekly habit matrix</span>
+              </div>
+              <form id="goal-form" class="inline-form">
+                <input type="text" id="goal-text" maxlength="120" placeholder="e.g., Email advisor, submit lab PDF..." required />
+                <select id="goal-priority" aria-label="Reminder priority">
+                  <option value="High">High</option>
+                  <option value="Med" selected>Medium</option>
+                  <option value="Low">Low</option>
+                </select>
+                <button type="submit" class="btn btn-primary">Add</button>
+              </form>
+              <ul id="goal-list" class="item-list"></ul>
+            </div>
+
+            <div class="subsection divider-top">
+              <div class="subsection-head">
+                <label id="journal-day-heading" class="subsection-label" for="daily-reflection">End-of-day journal</label>
+                <span id="save-status" class="save-status">Saved automatically</span>
+              </div>
+              <textarea
+                id="daily-reflection"
+                rows="3"
+                maxlength="2000"
+                spellcheck="true"
+                placeholder="What went well today, or what got in the way? (Private daily note)"
+              ></textarea>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+        <!-- TAB 3: HISTORY & ACTIVITY CALENDAR -->
+    <main id="tab-history" class="tab-panel">
+      <section class="stats-row" aria-label="All-time activity metrics">
+        <div class="stat-card">
+          <span class="stat-label">Active days</span>
+          <strong id="hist-active-days" class="stat-value">0</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Current streak</span>
+          <strong id="hist-current-streak" class="stat-value">0 days</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Longest streak</span>
+          <strong id="hist-longest-streak" class="stat-value">0 days</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Total focus logged</span>
+          <strong id="hist-total-hours" class="stat-value">0h</strong>
+        </div>
+      </section>
+
+      <section class="card mb-md">
+        <div class="card-header">
+          <div>
+            <h3>Activity Calendar</h3>
+            <p class="section-desc">
+              Every day you finish habits, scheduled work blocks, or journal notes is archived by date. Click any square to inspect that day.
+            </p>
+          </div>
+          <div class="header-tools">
+            <select id="history-year-select" aria-label="Select calendar range"></select>
+            <div class="filter-group" id="history-mode-filters" role="group" aria-label="Heatmap metric">
+              <button class="chip active" data-hist-mode="all" type="button">All</button>
+              <button class="chip" data-hist-mode="habits" type="button">Habits</button>
+              <button class="chip" data-hist-mode="work" type="button">Work</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="heatmap-scroll">
+          <div class="heatmap-shell">
+            <div class="heatmap-day-labels" aria-hidden="true">
+              <span>Mon</span>
+              <span></span>
+              <span>Wed</span>
+              <span></span>
+              <span>Fri</span>
+              <span></span>
+              <span>Sun</span>
+            </div>
+            <div class="heatmap-main">
+              <div id="heatmap-months" class="heatmap-months" aria-hidden="true"></div>
+              <div id="heatmap-grid" class="heatmap-grid" role="grid" aria-label="Daily activity heatmap"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="heatmap-footer">
+          <span id="heatmap-range-summary" class="hint"></span>
+          <div class="heatmap-legend" aria-hidden="true">
+            <span class="hint">Less</span>
+            <span class="hm-swatch hm-0"></span>
+            <span class="hm-swatch hm-1"></span>
+            <span class="hm-swatch hm-2"></span>
+            <span class="hm-swatch hm-3"></span>
+            <span class="hm-swatch hm-4"></span>
+            <span class="hint">More</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" id="history-inspector">
+        <div class="card-header">
+          <div>
+            <h3 id="inspector-date-title">Day Log</h3>
+            <p id="inspector-date-meta" class="section-desc">Select a square on the calendar to review that day.</p>
+          </div>
+        </div>
+        <div id="inspector-content" class="inspector-grid"></div>
+      </section>
+    </main>
+
+  </div>
+
+  <!-- Side Theme Switcher -->
+  <aside class="theme-dock" aria-label="Theme switcher">
+    <button
+      id="theme-light-btn"
+      class="theme-dock-btn active"
+      type="button"
+      data-set-theme="light"
+      aria-label="Light theme"
+      aria-pressed="true"
+      title="Light (Paper) theme"
+    >
+      <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="4"></circle>
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+      </svg>
+      <span class="theme-dock-label">Light</span>
+    </button>
+    <button
+      id="theme-dark-btn"
+      class="theme-dock-btn"
+      type="button"
+      data-set-theme="dark"
+      aria-label="Dark theme"
+      aria-pressed="false"
+      title="Dark (Slate) theme"
+    >
+      <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+      </svg>
+      <span class="theme-dock-label">Dark</span>
+    </button>
+  </aside>
+
+  <!-- Auth Modal -->
+  <div id="auth-modal" class="auth-backdrop">
+    <div class="card auth-card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+      <div class="auth-brand">
+        <div class="brand-mark" aria-hidden="true">DP</div>
+        <div>
+          <h2 id="auth-title">Sign in</h2>
+          <p id="auth-subtitle" class="subtitle">Access your saved schedule, habits, and daily notes.</p>
+        </div>
+      </div>
+
+      <div id="auth-error" class="auth-error hidden" role="alert" aria-live="assertive"></div>
+
+      <form id="auth-form" class="stack-form" novalidate>
+        <div class="field">
+          <label class="field-label" for="auth-email">Email</label>
+          <input type="email" id="auth-email" placeholder="you@example.com" autocomplete="email" required />
+        </div>
+        <div class="field">
+          <label class="field-label" for="auth-password">Password</label>
+          <input type="password" id="auth-password" placeholder="Enter your password" autocomplete="current-password" required />
+          <span id="auth-password-hint" class="hint hidden">Use at least 8 characters.</span>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block" id="auth-submit-btn">Sign in</button>
+      </form>
+
+      <button type="button" id="toggle-auth-mode" class="btn btn-outline btn-block mt-sm">
+        New here? Create an account
+      </button>
+    </div>
+  </div>
+
+  <!-- Toasts -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
