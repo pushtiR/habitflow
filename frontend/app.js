@@ -1,5 +1,7 @@
 (() => {
   const THEME_KEY = "daypilot_theme";
+  const GUEST_KEY = "daypilot_guest_v1";
+  const FEEDBACK_FACTOR = { shorter: 0.75, right: 1, longer: 1.35 };
   const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const FULL_DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
   const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -120,13 +122,13 @@
 
   function createDefaultHabits() {
     return [
-      { id: "h1", name: "Focused Study / Work", category: "Focus", icon: "🎯", color: "cobalt", target: 7, logs: [true, true, false, false, false, false, false] },
-      { id: "h2", name: "Daily Walk / Exercise", category: "Health", icon: "🚶", color: "forest", target: 7, logs: [true, false, true, false, false, false, false] },
-      { id: "h3", name: "Read / Learn 20 Min", category: "Growth", icon: "📚", color: "ochre", target: 7, logs: [true, true, true, false, false, false, false] },
-      { id: "h4", name: "Hydrate (8 Glasses)", category: "Health", icon: "💧", color: "teal", target: 7, logs: [true, true, true, true, false, false, false] },
-      { id: "h5", name: "Plan & Review Day", category: "Focus", icon: "📝", color: "plum", target: 7, logs: [true, false, true, false, false, false, false] },
-      { id: "h6", name: "Mindfulness / Stretch", category: "Mindset", icon: "🧘", color: "terracotta", target: 7, logs: [false, true, false, true, false, false, false] },
-      { id: "h7", name: "Sleep On Time (7–8 hrs)", category: "Health", icon: "😴", color: "forest", target: 7, logs: [true, true, true, false, false, false, false] }
+      { id: "h1", name: "Focused Study / Work", category: "Focus", icon: "🎯", color: "cobalt", target: 7, logs: [false, false, false, false, false, false, false] },
+      { id: "h2", name: "Daily Walk / Exercise", category: "Health", icon: "🚶", color: "forest", target: 7, logs: [false, false, false, false, false, false, false] },
+      { id: "h3", name: "Read / Learn 20 Min", category: "Growth", icon: "📚", color: "ochre", target: 7, logs: [false, false, false, false, false, false, false] },
+      { id: "h4", name: "Hydrate (8 Glasses)", category: "Health", icon: "💧", color: "teal", target: 7, logs: [false, false, false, false, false, false, false] },
+      { id: "h5", name: "Plan & Review Day", category: "Focus", icon: "📝", color: "plum", target: 7, logs: [false, false, false, false, false, false, false] },
+      { id: "h6", name: "Mindfulness / Stretch", category: "Mindset", icon: "🧘", color: "terracotta", target: 7, logs: [false, false, false, false, false, false, false] },
+      { id: "h7", name: "Sleep On Time (7–8 hrs)", category: "Health", icon: "😴", color: "forest", target: 7, logs: [false, false, false, false, false, false, false] }
     ];
   }
 
@@ -222,23 +224,16 @@
       historyYear: "rolling",
       historyMode: "all",
       selectedHistoryDate: todayKey,
-      slots: [
-        { id: "s1", start: "09:00", end: "10:00", label: "Morning desk block" },
-        { id: "s2", start: "11:30", end: "12:30", label: "Midday window" },
-        { id: "s3", start: "15:00", end: "16:30", label: "Afternoon deep work" }
-      ],
-      tasks: [
-        { id: "t1", title: "Draft architecture report", duration: 150, priority: "High", linkedHabitId: "h1" },
-        { id: "t2", title: "Review daily reading notes", duration: 45, priority: "Med", linkedHabitId: "h3" }
-      ],
+      slots: [],
+      tasks: [],
+      feedback: [],
       schedule: [],
       unscheduled: [],
       notifiedIds: [],
       remindersEnabled: false,
       habits: createDefaultHabits(),
       goalsByDay: {
-        0: [{ id: "g1", text: "Pick top 3 priorities", priority: "High", done: false }],
-        1: [], 2: [], 3: [], 4: [], 5: [], 6: []
+        0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: []
       },
       reflectionsByDay: { 0: "", 1: "", 2: "", 3: "", 4: "", 5: "", 6: "" }
     };
@@ -248,6 +243,10 @@
   let userEmail = "";
   let isRegisterMode = false;
   let saveTimer = null;
+  let saveChain = Promise.resolve();
+  let planSeq = 0;
+  let pendingFeedback = null;
+  const dirtyDays = new Set();
   let state = createDefaultState();
 
   function showToast(message) {
@@ -274,6 +273,7 @@
     badge.title = userEmail || "";
     badge.classList.toggle("hidden", !isSignedIn);
     logoutBtn.classList.toggle("hidden", !isSignedIn);
+    document.getElementById("open-auth-btn").classList.toggle("hidden", isSignedIn);
   }
 
   function setSaveStatus(text, isSaving = false) {
@@ -283,18 +283,45 @@
     el.classList.toggle("is-saving", isSaving);
   }
 
-  function resetToSignedOut(message = "") {
-    clearTimeout(saveTimer);
-    isSignedIn = false;
-    userEmail = "";
-    state = createDefaultState();
-    syncCurrentWeekToHistory(state);
-    updateAuthUI();
-    renderAll();
-    document.getElementById("auth-password").value = "";
+  function openAuth(message = "") {
     showAuthError(message);
     document.getElementById("auth-modal").classList.remove("hidden");
     document.getElementById("auth-email").focus();
+  }
+
+  function closeAuth() {
+    document.getElementById("auth-password").value = "";
+    showAuthError("");
+    document.getElementById("auth-modal").classList.add("hidden");
+  }
+
+  /* ---------------- GUEST STORAGE (this device only) ---------------- */
+  function readGuest() {
+    try {
+      return JSON.parse(localStorage.getItem(GUEST_KEY));
+    } catch {
+      return null;
+    }
+  }
+
+  function loadGuest() {
+    state = normalizeRemoteState(readGuest()).merged;
+    state.theme = currentTheme;
+    dirtyDays.clear();
+  }
+
+  function resetToSignedOut(message = "") {
+    clearTimeout(saveTimer);
+    planSeq++;
+    pendingFeedback = null;
+    isSignedIn = false;
+    userEmail = "";
+    loadGuest();
+    updateAuthUI();
+    applyActiveTab();
+    renderAll();
+    if (message) openAuth(message);
+    else closeAuth();
   }
 
   /* ---------------- HISTORY ARCHIVING & HEATMAP ---------------- */
@@ -315,6 +342,7 @@
       minutesDone = blocksDone.reduce((sum, b) => sum + b.duration, 0);
     }
 
+    const before = JSON.stringify(targetState.history[dateKey] || null);
     const hasContent = habitsDone.length || blocksDone.length || goalsDone.length || note;
     if (hasContent) {
       targetState.history[dateKey] = {
@@ -329,6 +357,7 @@
     } else {
       delete targetState.history[dateKey];
     }
+    if (JSON.stringify(targetState.history[dateKey] || null) !== before) dirtyDays.add(dateKey);
   }
 
   function rolloverIfNeeded(targetState) {
@@ -349,7 +378,11 @@
         prevEntry.blocksDone = prevBlocks.map((b) => ({ title: b.title, duration: Number(b.duration || 0) }));
         prevEntry.minutesDone = prevEntry.blocksDone.reduce((sum, b) => sum + b.duration, 0);
         targetState.history[targetState.lastActiveDate] = prevEntry;
+        dirtyDays.add(targetState.lastActiveDate);
       }
+      // Finished tasks and one-off "free now" windows end with their day.
+      targetState.tasks = targetState.tasks.filter((t) => !t.completedOn);
+      targetState.slots = targetState.slots.filter((sl) => !sl.onlyOn || sl.onlyOn === todayKey);
       targetState.schedule = [];
       targetState.unscheduled = [];
       targetState.notifiedIds = [];
@@ -635,8 +668,8 @@
       : {};
 
     if (res.status === 401 && !path.startsWith("/api/auth/")) {
-      if (silentAuthFail) {
-        resetToSignedOut("");
+      if (silentAuthFail || !isSignedIn) {
+        if (isSignedIn) resetToSignedOut("");
         throw new Error("UNAUTHENTICATED");
       }
       resetToSignedOut("Your session expired. Please sign in again.");
@@ -658,20 +691,45 @@
   }
 
   function saveState() {
-    if (!isSignedIn) return;
-    setSaveStatus("Saving...", true);
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      apiFetch("/api/state", {
-        method: "PUT",
-        body: JSON.stringify({ state })
-      })
-        .then(() => setSaveStatus("Saved", false))
-        .catch((err) => {
-          setSaveStatus("Save failed", true);
-          showToast(err.message);
+    if (!isSignedIn) {
+      try {
+        localStorage.setItem(GUEST_KEY, JSON.stringify(state));
+        setSaveStatus("Saved on this device");
+      } catch {
+        setSaveStatus("Not saved: browser storage is unavailable");
+      }
+      dirtyDays.clear();
+      return;
+    }
+    setSaveStatus("Saving...", true);
+    saveTimer = setTimeout(flushSave, 350);
+  }
+
+  // Saves run one at a time, so an older save can never overwrite a newer one.
+  function flushSave() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    const owner = userEmail;
+    saveChain = saveChain.then(async () => {
+      if (!isSignedIn || userEmail !== owner) return;
+      const days = [...dirtyDays];
+      dirtyDays.clear();
+      const historyChanges = Object.fromEntries(days.map((d) => [d, state.history[d] || null]));
+      const { history, ...rest } = state;
+      try {
+        await apiFetch("/api/state", {
+          method: "PUT",
+          body: JSON.stringify({ state: rest, historyChanges })
         });
-    }, 350);
+        setSaveStatus("Saved");
+      } catch (err) {
+        days.forEach((d) => dirtyDays.add(d));
+        setSaveStatus("Save failed");
+        showToast(err.message);
+      }
+    });
+    return saveChain;
   }
 
   function normalizeRemoteState(remote) {
@@ -702,6 +760,7 @@
 }
 
 
+    if (!Array.isArray(merged.feedback)) merged.feedback = [];
     if (!Array.isArray(merged.slots)) merged.slots = base.slots;
     if (!Array.isArray(merged.tasks)) merged.tasks = base.tasks;
     if (!Array.isArray(merged.schedule)) merged.schedule = [];
@@ -726,44 +785,223 @@
     return { merged, didRollover };
   }
 
-  async function hydrateFromServer(silentAuthFail = true) {
+  async function hydrateFromServer({ adoptGuest = false } = {}) {
     try {
-      const data = await apiFetch("/api/state", {}, { silentAuthFail });
+      const data = await apiFetch("/api/state", {}, { silentAuthFail: true });
       isSignedIn = true;
       userEmail = data.email || "";
-      const { merged, didRollover } = normalizeRemoteState(data.state);
-      state = merged;
+      dirtyDays.clear();
+
+      // A brand-new account takes over what was tried as a guest.
+      const guest = adoptGuest && !data.state ? readGuest() : null;
+      const remote = guest || (data.state ? { ...data.state, history: data.history || {} } : null);
+      state = normalizeRemoteState(remote).merged;
 
       if (data.state && (data.state.theme === "dark" || data.state.theme === "light")) {
         applyTheme(data.state.theme, { persistLocal: true, syncServer: false });
       } else {
         state.theme = currentTheme;
       }
+      if (guest) Object.keys(state.history).forEach((d) => dirtyDays.add(d));
 
-      document.getElementById("auth-modal").classList.add("hidden");
+      closeAuth();
       updateAuthUI();
       applyActiveTab();
       renderAll();
-
-      if (didRollover) {
-        saveState();
+      saveState();
+      if (guest) {
+        await flushSave();
+        if (!dirtyDays.size) {
+          try { localStorage.removeItem(GUEST_KEY); } catch { /* ignore */ }
+        }
       }
-
-      if (!state.schedule.length && state.slots.length && state.tasks.length) {
-        const { blocks, unscheduled } = await apiFetch("/api/schedule/generate", {
-          method: "POST",
-          body: JSON.stringify({ slots: state.slots, tasks: state.tasks })
-        });
-        state.schedule = blocks;
-        state.unscheduled = unscheduled;
-        saveState();
-        renderSchedule();
-        updateLiveBanner();
-      }
+      planIfEmpty();
     } catch (err) {
-      if (err.message !== "UNAUTHENTICATED") {
-        showAuthError(err.message);
+      if (err.message !== "UNAUTHENTICATED") showToast(err.message);
+    }
+  }
+
+  /* ---------------- PLANNING ---------------- */
+  function nowMinutes() {
+    const now = new Date();
+    return now.getHours() * 60 + now.getMinutes();
+  }
+
+  function remainingMin(task) {
+    return Math.max(0, Number(task.duration) - Number(task.doneMin || 0));
+  }
+
+  function openTasks() {
+    return state.tasks.filter((t) => !t.completedOn && remainingMin(t) > 0);
+  }
+
+  // Plans only the time that is left. Finished blocks stay as they are.
+  async function replan({ silent = false } = {}) {
+    const seq = ++planSeq;
+    const today = toDateKey();
+    const nowMin = nowMinutes();
+    const body = {
+      slots: state.slots.filter((s) => !s.onlyOn || s.onlyOn === today),
+      tasks: openTasks().slice(0, 50).map((t) => ({
+        id: t.id,
+        title: t.title,
+        duration: remainingMin(t),
+        priority: t.priority,
+        linkedHabitId: t.linkedHabitId || "",
+        notBefore: t.notBeforeDay === today ? t.notBefore : 0,
+        noSplit: Boolean(t.noSplit)
+      })),
+      busy: state.schedule
+        .filter((b) => b.done && b.startMin < nowMin)
+        .map((b) => ({ startMin: b.startMin, endMin: Math.min(b.endMin, nowMin) })),
+      nowMin
+    };
+    try {
+      const { blocks, unscheduled } = await apiFetch("/api/schedule/generate", {
+        method: "POST",
+        body: JSON.stringify(body)
+      });
+      if (seq !== planSeq) return false; // a newer request replaced this one
+      state.schedule = [...state.schedule.filter((b) => b.done), ...blocks].sort((a, b) => a.startMin - b.startMin);
+      state.unscheduled = unscheduled;
+      syncDayToHistory(getTodayIndex());
+      saveState();
+      renderSchedule();
+      updateLiveBanner();
+      return true;
+    } catch (err) {
+      if (!silent) showToast(err.message);
+      return false;
+    }
+  }
+
+  function planIfEmpty() {
+    if (!state.schedule.length && state.slots.length && openTasks().length) replan({ silent: true });
+  }
+
+  function addFreeWindow(minutes) {
+    const start = Math.ceil(nowMinutes() / 5) * 5;
+    const end = Math.min(start + minutes, 23 * 60 + 59);
+    if (end - start < 10) return showToast("Not enough time left today.");
+    const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+    state.slots.push({ id: `s-${Date.now()}`, start: hhmm(start), end: hhmm(end), label: "Free now", onlyOn: toDateKey() });
+    saveState();
+    renderSlots();
+    replan();
+  }
+
+  /* "DBMS revision 1.5h high" -> title, minutes, priority */
+  function parseQuickTask(text) {
+    let title = ` ${text.trim()} `;
+    let duration = 30;
+    let priority = "Med";
+    title = title.replace(/\s(\d+(?:\.\d+)?)\s?(h|hr|hrs|hour|hours|m|min|mins|minutes)(?=\s)/i, (_, n, unit) => {
+      duration = Math.round(Number(n) * (unit[0].toLowerCase() === "h" ? 60 : 1));
+      return "";
+    });
+    title = title.replace(/\s!?(high|medium|med|low)(?=\s*$)/i, (_, p) => {
+      priority = { high: "High", medium: "Med", med: "Med", low: "Low" }[p.toLowerCase()];
+      return "";
+    });
+    return { title: title.trim().slice(0, 140), duration: Math.min(720, Math.max(10, duration)), priority };
+  }
+
+  /* ---------------- TIME FEEDBACK ---------------- */
+  // Median of the last 20 answers. Stays at 1 until there are at least 5.
+  function timeFactor() {
+    const values = state.feedback.slice(-20).map((f) => FEEDBACK_FACTOR[f.answer]).filter(Boolean).sort((a, b) => a - b);
+    if (values.length < 5) return 1;
+    const mid = Math.floor(values.length / 2);
+    return values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
+  }
+
+  function setBlockDone(blockId, done) {
+    const block = state.schedule.find((b) => b.id === blockId);
+    if (!block || Boolean(block.done) === done) return;
+    block.done = done;
+
+    const task = state.tasks.find((t) => t.id === block.taskId);
+    if (task) {
+      task.doneMin = Math.max(0, Number(task.doneMin || 0) + (done ? 1 : -1) * Number(block.duration));
+      task.completedOn = remainingMin(task) === 0 ? toDateKey() : "";
+    }
+    pendingFeedback = done ? { taskId: block.taskId, minutes: block.duration, title: block.title } : null;
+
+    if (done && block.linkedHabitId) {
+      const habit = state.habits.find((h) => h.id === block.linkedHabitId);
+      if (habit && !habit.logs[getTodayIndex()]) {
+        habit.logs[getTodayIndex()] = true;
+        showToast(`Checked off habit "${habit.name}" for today.`);
       }
+    }
+    syncDayToHistory(getTodayIndex());
+    saveState();
+    renderTasks();
+    renderSchedule();
+    renderAllHabits();
+    if (state.activeTab === "history") renderHistoryView();
+    updateLiveBanner();
+
+    // Finished early: move the remaining work into the time just freed.
+    const nowMin = nowMinutes();
+    if (done && nowMin >= block.startMin && nowMin < block.endMin) replan();
+  }
+
+  function recordFeedback(answer) {
+    const item = pendingFeedback;
+    if (!item) return;
+    pendingFeedback = null;
+    if (FEEDBACK_FACTOR[answer]) {
+      state.feedback = [...state.feedback, { answer, minutes: item.minutes, on: toDateKey() }].slice(-100);
+    }
+    if (answer === "unfinished") {
+      const task = state.tasks.find((t) => t.id === item.taskId);
+      if (task) {
+        task.duration = Math.min(1440, Number(task.duration) + 30);
+        task.completedOn = "";
+        showToast("Added 30 more minutes.");
+      }
+    }
+    saveState();
+    renderTasks();
+    updateLiveBanner();
+    if (answer === "unfinished") replan();
+  }
+
+  function postpone(blockId) {
+    const block = state.schedule.find((b) => b.id === blockId);
+    const task = block && state.tasks.find((t) => t.id === block.taskId);
+    if (!task) return;
+    task.notBefore = Math.min(1440, Math.max(nowMinutes(), block.startMin) + 30);
+    task.notBeforeDay = toDateKey();
+    saveState();
+    showToast("Moved back by at least 30 minutes.");
+    replan();
+  }
+
+  function currentBlock() {
+    const nowMin = nowMinutes();
+    return state.schedule.find((b) => !b.done && nowMin >= b.startMin && nowMin < b.endMin)
+      || state.schedule.find((b) => !b.done && b.startMin > nowMin)
+      || null;
+  }
+
+  function renderFocusActions() {
+    const block = currentBlock();
+    const hasTasks = openTasks().length > 0;
+    const missed = state.schedule.some((b) => !b.done && b.endMin <= nowMinutes());
+    const show = (id, on) => document.getElementById(id).classList.toggle("hidden", !on);
+
+    show("feedback-row", Boolean(pendingFeedback));
+    if (pendingFeedback) {
+      document.getElementById("feedback-question").textContent = `How long did "${pendingFeedback.title}" take?`;
+    }
+    show("focus-done-btn", Boolean(block));
+    show("focus-skip-btn", Boolean(block));
+    show("focus-behind-btn", hasTasks && (Boolean(block) || missed));
+    show("free-row", hasTasks && !block);
+    for (const id of ["focus-done-btn", "focus-skip-btn"]) {
+      document.getElementById(id).dataset.blockId = block ? block.id : "";
     }
   }
 
@@ -837,14 +1075,19 @@
     }
     list.innerHTML = state.tasks.map((t) => {
       const habit = state.habits.find((h) => h.id === t.linkedHabitId);
+      const left = remainingMin(t);
+      const likely = Math.round((left * timeFactor()) / 5) * 5;
       return `
         <li class="list-item">
-          <div class="list-item-meta">
+          <div class="list-item-meta ${t.completedOn ? "is-done" : ""}">
             <strong>${escapeHtml(t.title)}</strong>
             <span class="badge badge-${escapeHtml(t.priority)}">${escapeHtml(t.priority)}</span>
-            <span class="mono-time hint">${escapeHtml(t.duration)}m</span>
+            <span class="mono-time hint">${t.completedOn ? "finished" : `${left}m left`}</span>
+            ${!t.completedOn && likely !== left && likely >= 10 ? `<span class="hint">usually about ${likely}m for you</span>
+            <button type="button" class="chip" data-use-estimate="${escapeHtml(t.id)}">Use it</button>` : ""}
             ${habit ? `<span class="badge badge-habit">${escapeHtml(habit.icon)} ${escapeHtml(habit.name)}</span>` : ""}
           </div>
+          ${!t.completedOn && left > 45 ? `<button type="button" class="chip ${t.noSplit ? "active" : ""}" data-toggle-split="${escapeHtml(t.id)}" aria-pressed="${Boolean(t.noSplit)}">One sitting</button>` : ""}
           <button class="delete-btn" type="button" data-del-task="${escapeHtml(t.id)}" aria-label="Remove task">✕</button>
         </li>`;
     }).join("");
@@ -857,8 +1100,8 @@
 
     if (!state.schedule.length) {
       summary.innerHTML = "";
-      timeline.innerHTML = `<p class="hint">Click <strong>Generate Schedule</strong> to fit and partition your tasks into your open windows.</p>`;
-      warning.classList.add("hidden");
+      timeline.innerHTML = `<p class="hint">Add a task and a free window, then click <strong>Generate Schedule</strong>.</p>`;
+      renderUnscheduled(warning);
       return;
     }
 
@@ -901,14 +1144,16 @@
         </article>`;
     }).join("");
 
-    if (state.unscheduled.length) {
-      warning.classList.remove("hidden");
-      warning.innerHTML = `<strong>Needs more time:</strong> ` +
-        state.unscheduled.map((u) => `${escapeHtml(u.title)} (${u.remainingMin}m left)`).join(", ") +
-        `. Add another free slot to schedule the remainder.`;
-    } else {
-      warning.classList.add("hidden");
-    }
+    renderUnscheduled(warning);
+  }
+
+  function renderUnscheduled(warning) {
+    warning.classList.toggle("hidden", !state.unscheduled.length);
+    warning.innerHTML = state.unscheduled.length
+      ? `<strong>Doesn't fit today:</strong> ` +
+        state.unscheduled.map((u) => `${escapeHtml(u.title)} (${escapeHtml(u.remainingMin)}m)`).join(", ") +
+        `. Add free time, or leave it for tomorrow.`
+      : "";
   }
 
   /* ---------------- RENDER: HABITS & ADD-HABIT SECTION ---------------- */
@@ -1120,11 +1365,12 @@
 
   /* ---------------- LIVE CLOCK & REMINDERS ---------------- */
   function updateLiveBanner() {
-    if (isSignedIn && state.lastActiveDate !== toDateKey()) {
+    if (state.lastActiveDate !== toDateKey()) {
       if (rolloverIfNeeded(state)) {
         syncCurrentWeekToHistory(state);
         saveState();
         renderAll();
+        planIfEmpty();
         return;
       }
     }
@@ -1150,7 +1396,7 @@
       tipEl.textContent = active.tackleGuide;
       cdEl.textContent = fmt(active.endMin * 60 - nowSec);
 
-      if (isSignedIn && state.remindersEnabled && !state.notifiedIds.includes(active.id)) {
+      if (state.remindersEnabled && !state.notifiedIds.includes(active.id)) {
         state.notifiedIds.push(active.id);
         saveState();
         triggerNotification(`Time for: ${active.title}`, active.tackleGuide);
@@ -1163,12 +1409,18 @@
       tipEl.textContent = upcoming.tackleGuide;
       cdEl.textContent = fmt(upcoming.startMin * 60 - nowSec);
     } else {
-      statusEl.textContent = "ALL CLEAR";
+      const tasks = openTasks().length;
+      statusEl.textContent = tasks ? "WAITING" : "START";
       statusEl.className = "status-tag";
-      titleEl.textContent = state.schedule.length ? "Every block for today is done" : "No scheduled blocks yet";
-      tipEl.textContent = "Add your free time windows and tasks, then click Generate Schedule.";
+      titleEl.textContent = tasks
+        ? "When are you free?"
+        : state.schedule.length ? "Everything planned is done" : "What do you need to do?";
+      tipEl.textContent = tasks
+        ? `${tasks} task${tasks === 1 ? "" : "s"} waiting. Pick how long you have from now.`
+        : 'Type it in one line, for example "DBMS revision 90m high".';
       cdEl.textContent = "--:--";
     }
+    renderFocusActions();
   }
 
 
@@ -1176,9 +1428,10 @@
   function bindEvents() {
     document.getElementById("logout-btn").addEventListener("click", async () => {
       try {
-        await apiFetch("/api/auth/logout", { method: "POST" }, { silentAuthFail: true });
+        if (saveTimer) await flushSave();
+        await apiFetch("/api/auth/logout", { method: "POST" });
       } catch {
-        // Clear local UI state regardless
+        return showToast("Could not log out. Check your connection and try again.");
       }
       resetToSignedOut("");
       showToast("You have been logged out.");
@@ -1232,7 +1485,8 @@
           body: JSON.stringify({ email, password })
         });
         document.getElementById("auth-password").value = "";
-        await hydrateFromServer(false);
+        await hydrateFromServer({ adoptGuest: isRegisterMode });
+        if (!isSignedIn) throw new Error("Signed in, but your data did not load. Please refresh.");
         showToast(isRegisterMode ? "Account created." : "Welcome back.");
       } catch (err) {
         showAuthError(err.message);
@@ -1319,6 +1573,7 @@
       e.target.reset();
       saveState();
       renderSlots();
+      replan();
     });
 
     document.getElementById("task-form").addEventListener("submit", (e) => {
@@ -1358,32 +1613,47 @@
       document.getElementById("task-duration").value = 60;
       saveState();
       renderTasks();
+      updateLiveBanner();
+      planIfEmpty();
     });
 
     document.getElementById("generate-schedule-btn").addEventListener("click", async () => {
       const btn = document.getElementById("generate-schedule-btn");
       btn.disabled = true;
       btn.textContent = "Generating...";
-      try {
-        const { blocks, unscheduled } = await apiFetch("/api/schedule/generate", {
-          method: "POST",
-          body: JSON.stringify({ slots: state.slots, tasks: state.tasks })
-        });
-        state.schedule = blocks;
-        state.unscheduled = unscheduled;
-        state.notifiedIds = [];
-        syncDayToHistory(getTodayIndex());
-        saveState();
-        renderSchedule();
-        if (state.activeTab === "history") renderHistoryView();
-        updateLiveBanner();
-        showToast(`Scheduled ${blocks.length} block(s).`);
-      } catch (err) {
-        showToast(err.message);
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Generate Schedule";
-      }
+      state.notifiedIds = [];
+      if (await replan()) showToast("Plan updated from now.");
+      btn.disabled = false;
+      btn.textContent = "Generate Schedule";
+    });
+
+    document.getElementById("quick-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const task = parseQuickTask(document.getElementById("quick-input").value);
+      if (!task.title) return showToast("Add a few words about the task.");
+      if (openTasks().length >= 50) return showToast("Finish or remove a task first.");
+      state.tasks.push({ id: `t-${Date.now()}`, ...task, linkedHabitId: "" });
+      e.target.reset();
+      saveState();
+      renderTasks();
+      updateLiveBanner();
+      showToast(`Added "${task.title}", ${task.duration} min.`);
+      if (state.slots.length) replan();
+    });
+
+    document.getElementById("focus-done-btn").addEventListener("click", (e) => setBlockDone(e.currentTarget.dataset.blockId, true));
+    document.getElementById("focus-skip-btn").addEventListener("click", (e) => postpone(e.currentTarget.dataset.blockId));
+    document.getElementById("focus-behind-btn").addEventListener("click", async () => {
+      if (await replan()) showToast("Replanned from now.");
+    });
+    document.getElementById("open-auth-btn").addEventListener("click", () => openAuth());
+    document.getElementById("close-auth-btn").addEventListener("click", closeAuth);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeAuth();
+    });
+    // Do not lose the last change when the tab is hidden or closed.
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden" && saveTimer) flushSave();
     });
 
     document.getElementById("reset-habits-btn").addEventListener("click", () => {
@@ -1472,14 +1742,42 @@
       }
 
       const t = e.target;
-      if (t.dataset.delSlot) {
+      if (t.dataset.free) {
+        addFreeWindow(Number(t.dataset.free));
+      } else if (t.dataset.feedback) {
+        recordFeedback(t.dataset.feedback);
+      } else if (t.dataset.toggleSplit) {
+        const task = state.tasks.find((x) => x.id === t.dataset.toggleSplit);
+        if (task) {
+          task.noSplit = !task.noSplit;
+          saveState();
+          renderTasks();
+          replan();
+        }
+      } else if (t.dataset.useEstimate) {
+        const task = state.tasks.find((x) => x.id === t.dataset.useEstimate);
+        if (task) {
+          const likely = Math.round((remainingMin(task) * timeFactor()) / 5) * 5;
+          task.duration = Math.min(1440, Number(task.doneMin || 0) + likely);
+          state.feedback = []; // start measuring again against the corrected estimates
+          saveState();
+          renderTasks();
+          replan();
+        }
+      } else if (t.dataset.delSlot) {
         state.slots = state.slots.filter((s) => s.id !== t.dataset.delSlot);
         saveState();
         renderSlots();
+        replan();
       } else if (t.dataset.delTask) {
         state.tasks = state.tasks.filter((x) => x.id !== t.dataset.delTask);
+        state.schedule = state.schedule.filter((b) => b.done || b.taskId !== t.dataset.delTask);
+        state.unscheduled = [];
         saveState();
         renderTasks();
+        renderSchedule();
+        updateLiveBanner();
+        replan({ silent: true });
       } else if (t.dataset.delHabit) {
         state.habits = state.habits.filter((h) => h.id !== t.dataset.delHabit);
         clearOrphanHabitLinks();
@@ -1555,23 +1853,7 @@
     document.body.addEventListener("change", (e) => {
       const t = e.target;
       if (t.dataset.toggleBlock) {
-        const block = state.schedule.find((b) => b.id === t.dataset.toggleBlock);
-        if (block) {
-          block.done = t.checked;
-          if (block.done && block.linkedHabitId) {
-            const habit = state.habits.find((h) => h.id === block.linkedHabitId);
-            if (habit) {
-              habit.logs[getTodayIndex()] = true;
-              showToast(`Checked off habit "${habit.name}" for today.`);
-              renderAllHabits();
-            }
-          }
-          syncDayToHistory(getTodayIndex());
-          saveState();
-          renderSchedule();
-          if (state.activeTab === "history") renderHistoryView();
-          updateLiveBanner();
-        }
+        setBlockDone(t.dataset.toggleBlock, t.checked);
       } else if (t.dataset.toggleGoal) {
         const goal = (state.goalsByDay[state.selectedDay] || []).find((g) => g.id === t.dataset.toggleGoal);
         if (goal) {
@@ -1587,9 +1869,11 @@
 
   /* ---------------- INIT ---------------- */
   applyTheme(currentTheme, { persistLocal: false, syncServer: false });
-  syncCurrentWeekToHistory(state);
+  loadGuest();
+  updateAuthUI();
+  applyActiveTab();
   renderAll();
   bindEvents();
-  hydrateFromServer(true);
+  hydrateFromServer().then(planIfEmpty);
   setInterval(updateLiveBanner, 1000);
 })();

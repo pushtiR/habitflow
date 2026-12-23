@@ -1584,3 +1584,39 @@ select option {
     transition: none !important;
   }
 }
+
+/* ========== DO THIS NOW ========== */
+.focus-controls {
+  flex: 1 0 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.focus-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.focus-row:empty { display: none; }
+
+.quick-form { margin-bottom: 0; }
+
+/* In stacked layouts, flex-basis would become a height. */
+@media (max-width: 720px) {
+  .next-up-left,
+  .focus-controls { flex: 0 0 auto; }
+  .brand .subtitle,
+  #test-reminder-btn { display: none; }
+}
+
+@media (max-width: 480px) {
+  .inline-form input[type="text"] { flex: 0 0 auto; }
+}
+
+@media (max-width: 480px) {
+  .form-row > .field.flex-grow,
+  .form-row > .field:not(.flex-grow):not(.field-compact) { flex: 0 0 auto; }
+}

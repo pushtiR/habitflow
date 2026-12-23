@@ -16,17 +16,19 @@ load_dotenv()
 
 from auth import (
     APP_ENV,
+    DUMMY_HASH,
     clear_session_cookie,
     create_access_token,
     get_current_user,
+    get_optional_user,
     hash_password,
     set_session_cookie,
     verify_password,
 )
-from database import get_db, init_db
+from database import get_db, init_db, load_workspace, save_workspace
 from scheduler import generate_schedule
 
-MAX_STATE_BYTES = 256_000
+MAX_BODY_BYTES = 2_000_000
 TIME_PATTERN = r"^([01]\d|2[0-3]):[0-5]\d$"
 
 app = FastAPI(
@@ -42,6 +44,9 @@ _auth_hits: dict[str, deque[float]] = defaultdict(deque)
 
 def check_rate_limit(key: str, limit: int, window_sec: int = 60) -> None:
     now = time.monotonic()
+    if len(_auth_hits) > 10_000:  # drop idle keys so memory stays bounded
+        for old in [k for k, v in _auth_hits.items() if not v or now - v[-1] > window_sec]:
+            del _auth_hits[old]
     q = _auth_hits[key]
     while q and now - q[0] > window_sec:
         q.popleft()
@@ -67,6 +72,13 @@ def verify_csrf(request: Request) -> None:
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.url.path.startswith("/api/"):
+        length = request.headers.get("content-length", "0")
+        if "transfer-encoding" in request.headers or not length.isdigit() or int(length) > MAX_BODY_BYTES:
+            return Response(
+                content=json.dumps({"detail": "Request is too large."}),
+                status_code=413,
+                media_type="application/json",
+            )
         try:
             verify_csrf(request)
         except HTTPException as exc:
@@ -89,6 +101,8 @@ async def security_headers(request: Request, call_next):
         "form-action 'self'"
     )
     response.headers["X-Content-Type-Options"] = "nosniff"
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
@@ -117,18 +131,28 @@ class SlotItem(BaseModel):
 class TaskItem(BaseModel):
     id: str = Field(min_length=1, max_length=64)
     title: str = Field(min_length=1, max_length=140)
-    duration: int = Field(ge=10, le=720)
+    duration: int = Field(ge=1, le=1440)
+    notBefore: int = Field(default=0, ge=0, le=1440)
+    noSplit: bool = False
     priority: Literal["High", "Med", "Low"] = "Med"
     linkedHabitId: str = Field(default="", max_length=64)
+
+
+class BusyItem(BaseModel):
+    startMin: int = Field(ge=0, le=1440)
+    endMin: int = Field(ge=0, le=1440)
 
 
 class ScheduleRequest(BaseModel):
     slots: list[SlotItem] = Field(max_length=50)
     tasks: list[TaskItem] = Field(max_length=50)
+    busy: list[BusyItem] = Field(default_factory=list, max_length=100)
+    nowMin: int = Field(default=0, ge=0, le=1439)
 
 
 class StatePayload(BaseModel):
     state: dict
+    historyChanges: dict[str, dict | None] = Field(default_factory=dict)
 
 
 @app.post("/api/auth/register")
@@ -172,7 +196,8 @@ def login(
         "SELECT id, email, password_hash FROM users WHERE email = ?",
         (email,),
     ).fetchone()
-    if not row or not verify_password(payload.password, row["password_hash"]):
+    password_ok = verify_password(payload.password, row["password_hash"] if row else DUMMY_HASH)
+    if not row or not password_ok:
         raise HTTPException(status_code=401, detail="Invalid email or password.")
 
     token = create_access_token(row["id"], row["email"])
@@ -193,11 +218,8 @@ def me(user: dict = Depends(get_current_user)):
 
 @app.get("/api/state")
 def get_state(user: dict = Depends(get_current_user), db: sqlite3.Connection = Depends(get_db)):
-    row = db.execute("SELECT state_json FROM user_state WHERE user_id = ?", (user["id"],)).fetchone()
-    return {
-        "email": user["email"],
-        "state": json.loads(row["state_json"]) if row else None,
-    }
+    state, history = load_workspace(db, user["id"])
+    return {"email": user["email"], "state": state, "history": history}
 
 
 @app.put("/api/state")
@@ -206,32 +228,34 @@ def save_state(
     user: dict = Depends(get_current_user),
     db: sqlite3.Connection = Depends(get_db),
 ):
-    serialized = json.dumps(payload.state)
-    if len(serialized.encode("utf-8")) > MAX_STATE_BYTES:
-        raise HTTPException(status_code=413, detail="Workspace data exceeds the 256 KB limit.")
-
-    db.execute(
-        """
-        INSERT INTO user_state (user_id, state_json, updated_at)
-        VALUES (?, ?, CURRENT_TIMESTAMP)
-        ON CONFLICT(user_id) DO UPDATE SET
-            state_json = excluded.state_json,
-            updated_at = CURRENT_TIMESTAMP
-        """,
-        (user["id"], serialized),
-    )
-    db.commit()
+    try:
+        save_workspace(db, user["id"], payload.state, payload.historyChanges)
+    except ValueError as exc:
+        raise HTTPException(status_code=413, detail=str(exc))
+    except sqlite3.IntegrityError:
+        raise HTTPException(status_code=401, detail="This account no longer exists.")
     return {"status": "saved"}
 
 
 @app.post("/api/schedule/generate")
 async def create_schedule(
     payload: ScheduleRequest,
-    user: dict = Depends(get_current_user),
+    request: Request,
+    user: dict | None = Depends(get_optional_user),
 ):
+    # Guests can plan too, but get no paid AI calls and a tighter limit.
+    ip = request.client.host if request.client else "unknown"
+    if user:
+        check_rate_limit(f"plan:{user['id']}", limit=40)
+    else:
+        check_rate_limit(f"guest-plan:{ip}", limit=30)
+
     return await generate_schedule(
         [s.model_dump() for s in payload.slots],
         [t.model_dump() for t in payload.tasks],
+        now_min=payload.nowMin,
+        busy=[b.model_dump() for b in payload.busy],
+        use_ai=user is not None,
     )
 
 

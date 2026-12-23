@@ -34,6 +34,10 @@ def hash_password(password: str) -> str:
     return bcrypt.hashpw(pw_bytes, bcrypt.gensalt(rounds=12)).decode("utf-8")
 
 
+# Checked when an email is unknown, so response time does not reveal which accounts exist.
+DUMMY_HASH = bcrypt.hashpw(secrets.token_bytes(32), bcrypt.gensalt(rounds=12)).decode("utf-8")
+
+
 def verify_password(password: str, password_hash: str) -> bool:
     pw_bytes = password.encode("utf-8")
     if len(pw_bytes) > MAX_PASSWORD_BYTES:
@@ -88,3 +92,10 @@ def get_current_user(request: Request) -> dict:
         return {"id": int(payload["sub"]), "email": str(payload["email"])}
     except (jwt.PyJWTError, KeyError, ValueError):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session expired. Please sign in again.")
+
+
+def get_optional_user(request: Request) -> dict | None:
+    try:
+        return get_current_user(request)
+    except HTTPException:
+        return None

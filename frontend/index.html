@@ -36,22 +36,49 @@
         <button id="enable-notify-btn" class="btn btn-outline btn-sm" type="button">Enable Alerts</button>
         <button id="test-reminder-btn" class="btn btn-outline btn-sm" type="button">Test Reminder</button>
         <span id="user-badge" class="user-pill hidden" title="Signed-in account"></span>
+        <button id="open-auth-btn" class="btn btn-primary btn-sm" type="button">Sign in to sync</button>
         <button id="logout-btn" class="btn btn-danger-outline btn-sm hidden" type="button">Log out</button>
       </div>
     </header>
 
-    <!-- Live Next-Up Strip -->
-    <section id="next-up-banner" class="next-up-banner" aria-live="polite">
+    <!-- Do this now -->
+    <section id="next-up-banner" class="next-up-banner" aria-label="Do this now">
       <div class="next-up-left">
-        <span id="next-up-status" class="status-tag">STANDBY</span>
-        <div class="next-up-text">
-          <h2 id="next-up-title">No scheduled blocks yet</h2>
-          <p id="next-up-tip">Add your free time windows and tasks below, then generate your plan for the day.</p>
+        <span id="next-up-status" class="status-tag">START</span>
+        <div class="next-up-text" aria-live="polite">
+          <h2 id="next-up-title">What do you need to do?</h2>
+          <p id="next-up-tip">Type it in one line.</p>
         </div>
       </div>
       <div class="next-up-right">
         <span class="countdown-label">Countdown</span>
         <div id="next-up-countdown" class="countdown-value">--:--</div>
+      </div>
+
+      <div class="focus-controls">
+        <div id="feedback-row" class="focus-row hidden">
+          <span id="feedback-question" class="hint"></span>
+          <button type="button" class="chip" data-feedback="shorter">Shorter</button>
+          <button type="button" class="chip" data-feedback="right">About right</button>
+          <button type="button" class="chip" data-feedback="longer">Longer</button>
+          <button type="button" class="chip" data-feedback="unfinished">Not finished</button>
+          <button type="button" class="chip" data-feedback="skip">Skip</button>
+        </div>
+        <div class="focus-row">
+          <button type="button" id="focus-done-btn" class="btn btn-primary hidden">Done</button>
+          <button type="button" id="focus-skip-btn" class="btn btn-outline hidden">Not now</button>
+          <button type="button" id="focus-behind-btn" class="btn btn-outline hidden">I'm behind</button>
+        </div>
+        <div id="free-row" class="focus-row hidden">
+          <span class="hint">I'm free for</span>
+          <button type="button" class="chip" data-free="30">30 min</button>
+          <button type="button" class="chip" data-free="60">1 hour</button>
+          <button type="button" class="chip" data-free="120">2 hours</button>
+        </div>
+        <form id="quick-form" class="inline-form quick-form">
+          <input type="text" id="quick-input" maxlength="160" placeholder="DBMS revision 90m high" aria-label="Quick add a task" autocomplete="off" required />
+          <button type="submit" class="btn btn-primary">Add task</button>
+        </form>
       </div>
     </section>
 
@@ -64,7 +91,7 @@
             <div class="card-header">
               <div>
                 <h3>1. Available Time Slots</h3>
-                <p class="section-desc">Enter the open windows you have today.</p>
+                <p class="section-desc">Your usual free times. They repeat each day until you remove them.</p>
               </div>
             </div>
             <form id="slot-form" class="stack-form">
@@ -440,7 +467,7 @@
   </aside>
 
   <!-- Auth Modal -->
-  <div id="auth-modal" class="auth-backdrop">
+  <div id="auth-modal" class="auth-backdrop hidden">
     <div class="card auth-card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
       <div class="auth-brand">
         <div class="brand-mark" aria-hidden="true">DP</div>
@@ -468,6 +495,8 @@
       <button type="button" id="toggle-auth-mode" class="btn btn-outline btn-block mt-sm">
         New here? Create an account
       </button>
+      <button type="button" id="close-auth-btn" class="btn btn-outline btn-block mt-sm">Continue without an account</button>
+      <p class="hint mt-sm">Without an account, data stays in this browser. With one, it is stored on the server, and task names may be sent to an AI service to write study tips.</p>
     </div>
   </div>
 
