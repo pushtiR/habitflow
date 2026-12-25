@@ -136,6 +136,11 @@ async def generate_schedule(
     protected_blocks: list[dict] | None = None,
 ) -> dict:
     protected_blocks = protected_blocks or []
+    protected_task_ids = {
+        str(block["taskId"])
+        for block in protected_blocks
+        if (block.get("running") or block.get("pinned")) and block.get("taskId")
+    }
     busy_windows = list(busy or [])
     busy_windows.extend(
         {"startMin": block["startMin"], "endMin": block["endMin"]}
@@ -147,7 +152,7 @@ async def generate_schedule(
 
     # Postponed tasks go last, then by priority, then shortest first.
     sorted_tasks = sorted(
-        tasks,
+        (task for task in tasks if str(task.get("id", "")) not in protected_task_ids),
         key=lambda t: (
             t.get("notBefore", 0) > now_min,
             -PRIORITY_WEIGHT.get(t.get("priority", "Med"), 1),

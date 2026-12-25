@@ -848,7 +848,7 @@
     const nowMin = nowMinutes();
     const body = {
       slots: state.slots.filter((s) => !s.onlyOn || s.onlyOn === today),
-      tasks: openTasks().slice(0, 50).map((t) => ({
+      tasks: ScheduleProtection.unprotectedTasksForReplan(openTasks(), state.schedule).slice(0, 50).map((t) => ({
         id: t.id,
         title: t.title,
         duration: remainingMin(t),

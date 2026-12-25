@@ -129,3 +129,83 @@ def test_generated_blocks_do_not_overlap():
                 block["startMin"] < other["endMin"]
                 and block["endMin"] > other["startMin"]
             )
+
+
+def test_running_task_is_not_scheduled_again():
+    running = {
+        "id": "running-block",
+        "taskId": "running-task",
+        "title": "Running work",
+        "startMin": 570,
+        "endMin": 600,
+        "running": True,
+        "pinned": False,
+        "done": False,
+    }
+
+    result = asyncio.run(
+        generate_schedule(
+            slots=[{"id": "slot-1", "start": "09:00", "end": "12:00", "label": "Morning"}],
+            tasks=[
+                {
+                    "id": "running-task",
+                    "title": "Running work",
+                    "duration": 60,
+                    "notBefore": 0,
+                    "noSplit": False,
+                    "priority": "High",
+                    "linkedHabitId": "",
+                }
+            ],
+            now_min=540,
+            busy=[],
+            use_ai=False,
+            protected_blocks=[running],
+        )
+    )
+
+    assert all(block["taskId"] != "running-task" or block["id"] == "running-block" for block in result["blocks"])
+
+
+def test_running_block_can_cross_a_slot_boundary_without_overlap():
+    running = {
+        "id": "running-block",
+        "taskId": "running-task",
+        "title": "Running work",
+        "startMin": 585,
+        "endMin": 615,
+        "running": True,
+        "pinned": False,
+        "done": False,
+    }
+
+    result = asyncio.run(
+        generate_schedule(
+            slots=[
+                {"id": "slot-1", "start": "09:00", "end": "10:00", "label": "Morning"},
+                {"id": "slot-2", "start": "10:00", "end": "11:30", "label": "Late morning"},
+            ],
+            tasks=[
+                {
+                    "id": "free-task",
+                    "title": "Free work",
+                    "duration": 30,
+                    "notBefore": 0,
+                    "noSplit": False,
+                    "priority": "Med",
+                    "linkedHabitId": "",
+                }
+            ],
+            now_min=540,
+            busy=[],
+            use_ai=False,
+            protected_blocks=[running],
+        )
+    )
+
+    generated = [block for block in result["blocks"] if block["id"] != "running-block"]
+    for block in generated:
+        assert not (
+            block["startMin"] < running["endMin"]
+            and block["endMin"] > running["startMin"]
+        )

@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const {
   markRunningBlock,
   protectedBlocksForReplan,
+  unprotectedTasksForReplan,
   createScheduleSnapshot,
   cancelSchedulePreview,
 } = require("../frontend/schedule-protection.js");
@@ -70,4 +71,22 @@ test("cancelling a schedule preview restores the exact saved schedule", () => {
   assert.deepEqual(restored, savedSchedule);
   assert.deepEqual(savedSchedule, snapshot);
   assert.equal(saveCount, 0);
+});
+
+
+test("tasks covered by running or pinned blocks are not sent for replanning", () => {
+  const tasks = [
+    { id: "running-task", title: "Running work" },
+    { id: "pinned-task", title: "Pinned work" },
+    { id: "free-task", title: "Free work" },
+  ];
+  const protectedBlocks = [
+    { id: "running-block", taskId: "running-task", running: true, pinned: false, done: false },
+    { id: "pinned-block", taskId: "pinned-task", running: false, pinned: true, done: false },
+  ];
+
+  assert.deepEqual(
+    unprotectedTasksForReplan(tasks, protectedBlocks),
+    [{ id: "free-task", title: "Free work" }]
+  );
 });

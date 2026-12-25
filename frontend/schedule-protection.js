@@ -25,6 +25,16 @@
     );
   }
 
+  function unprotectedTasksForReplan(tasks, schedule) {
+    const protectedTaskIds = new Set(
+      schedule
+        .filter((block) => !block.done && (block.running || block.pinned))
+        .map((block) => block.taskId)
+        .filter(Boolean)
+    );
+    return tasks.filter((task) => !protectedTaskIds.has(task.id));
+  }
+
   function createScheduleSnapshot(schedule) {
     return schedule.map((block) => ({ ...block }));
   }
@@ -36,6 +46,7 @@
   return {
     markRunningBlock,
     protectedBlocksForReplan,
+    unprotectedTasksForReplan,
     createScheduleSnapshot,
     cancelSchedulePreview,
   };

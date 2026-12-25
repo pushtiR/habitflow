@@ -20,6 +20,15 @@ def test_schedule_api_accepts_running_and_pinned_blocks():
         "title": "Read chapter",
         "startMin": 570,
         "endMin": 600,
+        "duration": 30,
+        "start": "09:30",
+        "end": "10:00",
+        "priority": "Low",
+        "slotLabel": "Morning",
+        "partIndex": 1,
+        "totalParts": 1,
+        "splitStrategy": "No split.",
+        "tackleGuide": "Read the chapter.",
         "running": True,
         "pinned": False,
         "done": False,
@@ -64,3 +73,30 @@ def test_schedule_api_accepts_running_and_pinned_blocks():
         "running-block": running,
         "pinned-block": pinned,
     }
+
+
+def test_schedule_api_rejects_invalid_protected_blocks():
+    response = client.post(
+        "/api/schedule/generate",
+        headers={"X-Requested-With": "HabitFlow"},
+        json={
+            "slots": [],
+            "tasks": [],
+            "busy": [],
+            "nowMin": 540,
+            "protected": [
+                {
+                    "id": "invalid-block",
+                    "taskId": "task-1",
+                    "title": "Invalid",
+                    "startMin": 600,
+                    "endMin": 590,
+                    "running": False,
+                    "pinned": False,
+                    "done": False,
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == 422
