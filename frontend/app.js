@@ -842,7 +842,7 @@
   }
 
   // Plans only the time that is left. Finished blocks stay as they are.
-  async function replan({ silent = false } = {}) {
+  async function replan({ silent = false, notBeforeMin = 0 } = {}) {
     const seq = ++planSeq;
     const today = toDateKey();
     const nowMin = nowMinutes();
@@ -859,7 +859,7 @@
       })),
       busy: ScheduleProtection.busyBlocksForReplan(state.schedule, nowMin),
       protected: ScheduleProtection.protectedBlocksForReplan(state.schedule),
-      nowMin
+      nowMin: Math.max(nowMin, notBeforeMin)
     };
     try {
       const { blocks, unscheduled } = await apiFetch("/api/schedule/generate", {
@@ -924,6 +924,8 @@
     const block = state.schedule.find((b) => b.id === blockId);
     if (!block || Boolean(block.done) === done) return;
     block.done = done;
+    if (done) block.completedAtMin = nowMinutes();
+    else delete block.completedAtMin;
 
     const task = state.tasks.find((t) => t.id === block.taskId);
     if (task) {
@@ -947,9 +949,7 @@
     if (state.activeTab === "history") renderHistoryView();
     updateLiveBanner();
 
-    // Finished early: move the remaining work into the time just freed.
-    const nowMin = nowMinutes();
-    if (done && nowMin >= block.startMin && nowMin < block.endMin) replan();
+    if (done) replan({ notBeforeMin: block.completedAtMin + 5 });
   }
 
   function recordFeedback(answer) {
@@ -1121,11 +1121,17 @@
     timeline.innerHTML = state.schedule.map((b) => {
       const habit = state.habits.find((h) => h.id === b.linkedHabitId);
       const priorityClass = ["High", "Med", "Low"].includes(b.priority) ? `priority-${b.priority}` : "priority-Med";
+      const completedEndMin = b.done && Number.isInteger(b.completedAtMin)
+        ? Math.max(Number(b.startMin), b.completedAtMin)
+        : null;
+      const end = completedEndMin === null
+        ? b.end
+        : `${String(Math.floor(completedEndMin / 60)).padStart(2, "0")}:${String(completedEndMin % 60).padStart(2, "0")}`;
       return `
         <article class="timeline-block ${priorityClass} ${b.done ? "done" : ""}">
           <div class="timeline-top">
             <div>
-              <div class="timeline-time">${escapeHtml(b.start)} – ${escapeHtml(b.end)} · ${escapeHtml(b.duration)} min · ${escapeHtml(b.slotLabel)}</div>
+              <div class="timeline-time">${escapeHtml(b.start)} – ${escapeHtml(end)} · ${escapeHtml(b.duration)} min · ${escapeHtml(b.slotLabel)}</div>
               <h4>${escapeHtml(b.title)}</h4>
               <div class="timeline-meta">
                 <span class="badge badge-${escapeHtml(b.priority)}">${escapeHtml(b.priority)}</span>
@@ -1621,7 +1627,7 @@
       saveState();
       renderTasks();
       updateLiveBanner();
-      planIfEmpty();
+      replan();
     });
 
     document.getElementById("generate-schedule-btn").addEventListener("click", async () => {

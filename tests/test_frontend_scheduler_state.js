@@ -93,17 +93,42 @@ test("tasks covered by running or pinned blocks are not sent for replanning", ()
 });
 
 
-test("completed blocks keep their full interval as busy time", () => {
+test("completed blocks reserve only their actual occupied interval", () => {
   const schedule = [
     {
-      id: "completed-block",
+      id: "completed-early",
       startMin: 570,
       endMin: 600,
+      completedAtMin: 585,
+      done: true,
+    },
+    {
+      id: "completed-late",
+      startMin: 600,
+      endMin: 630,
+      completedAtMin: 635,
+      done: true,
+    },
+    {
+      id: "legacy-completed",
+      startMin: 640,
+      endMin: 670,
       done: true,
     },
   ];
 
-  assert.deepEqual(busyBlocksForReplan(schedule, 585), [
-    { startMin: 570, endMin: 600 },
+  assert.deepEqual(busyBlocksForReplan(schedule, 700), [
+    { startMin: 570, endMin: 585 },
+    { startMin: 600, endMin: 635 },
   ]);
+});
+
+
+test("completed blocks with no occupied interval are not busy", () => {
+  const schedule = [
+    { id: "completed-at-start", startMin: 570, endMin: 600, completedAtMin: 570, done: true },
+    { id: "invalid-completion", startMin: 610, endMin: 640, completedAtMin: 605, done: true },
+  ];
+
+  assert.deepEqual(busyBlocksForReplan(schedule, 700), []);
 });

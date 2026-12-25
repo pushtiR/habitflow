@@ -38,14 +38,21 @@
   function busyBlocksForReplan(schedule, nowMin) {
     return schedule
       .filter(
-        (block) =>
-          block.done &&
-          Number(block.startMin) < Number(nowMin) &&
-          Number(block.endMin) > Number(block.startMin)
+        (block) => {
+          const startMin = Number(block.startMin);
+          const completedAtMin = block.completedAtMin;
+          return block.done &&
+            Number.isFinite(startMin) &&
+            startMin < Number(nowMin) &&
+            Number.isInteger(completedAtMin) &&
+            completedAtMin >= 0 &&
+            completedAtMin < 24 * 60 &&
+            completedAtMin > startMin;
+        }
       )
       .map((block) => ({
         startMin: Number(block.startMin),
-        endMin: Number(block.endMin),
+        endMin: block.completedAtMin,
       }));
   }
 
