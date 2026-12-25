@@ -15,6 +15,7 @@
     { id: "teal", label: "Teal" }
   ];
   const VALID_TONES = new Set(SWATCHES.map((s) => s.id));
+  const ScheduleProtection = window.ScheduleProtection;
   const LEGACY_HEX_MAP = {
     "#6366f1": "cobalt",
     "#8b5cf6": "plum",
@@ -764,6 +765,11 @@
     if (!Array.isArray(merged.slots)) merged.slots = base.slots;
     if (!Array.isArray(merged.tasks)) merged.tasks = base.tasks;
     if (!Array.isArray(merged.schedule)) merged.schedule = [];
+    merged.schedule = merged.schedule.map((block) => ({
+      ...block,
+      running: Boolean(block.running),
+      pinned: Boolean(block.pinned),
+    }));
     if (!Array.isArray(merged.unscheduled)) merged.unscheduled = [];
     if (!Array.isArray(merged.notifiedIds)) merged.notifiedIds = [];
     if (!merged.goalsByDay || typeof merged.goalsByDay !== "object") merged.goalsByDay = base.goalsByDay;
@@ -842,7 +848,7 @@
     const nowMin = nowMinutes();
     const body = {
       slots: state.slots.filter((s) => !s.onlyOn || s.onlyOn === today),
-      tasks: openTasks().slice(0, 50).map((t) => ({
+      tasks: ScheduleProtection.unprotectedTasksForReplan(openTasks(), state.schedule).slice(0, 50).map((t) => ({
         id: t.id,
         title: t.title,
         duration: remainingMin(t),
@@ -851,9 +857,8 @@
         notBefore: t.notBeforeDay === today ? t.notBefore : 0,
         noSplit: Boolean(t.noSplit)
       })),
-      busy: state.schedule
-        .filter((b) => b.done && b.startMin < nowMin)
-        .map((b) => ({ startMin: b.startMin, endMin: Math.min(b.endMin, nowMin) })),
+      busy: ScheduleProtection.busyBlocksForReplan(state.schedule, nowMin),
+      protected: ScheduleProtection.protectedBlocksForReplan(state.schedule),
       nowMin
     };
     try {
@@ -1378,6 +1383,8 @@
     const now = new Date();
     document.getElementById("live-clock").textContent = now.toTimeString().slice(0, 8);
     const nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+    const nowMin = Math.floor(nowSec / 60);
+    state.schedule = ScheduleProtection.markRunningBlock(state.schedule, nowMin);
 
     const statusEl = document.getElementById("next-up-status");
     const titleEl = document.getElementById("next-up-title");

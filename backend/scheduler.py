@@ -133,13 +133,26 @@ async def generate_schedule(
     now_min: int = 0,
     busy: list[dict] | None = None,
     use_ai: bool = True,
+    protected_blocks: list[dict] | None = None,
 ) -> dict:
-    windows = free_windows(slots, busy or [], now_min)
+    protected_blocks = protected_blocks or []
+    protected_task_ids = {
+        str(block["taskId"])
+        for block in protected_blocks
+        if (block.get("running") or block.get("pinned")) and block.get("taskId")
+    }
+    busy_windows = list(busy or [])
+    busy_windows.extend(
+        {"startMin": block["startMin"], "endMin": block["endMin"]}
+        for block in protected_blocks
+        if block.get("running") or block.get("pinned")
+    )
+    windows = free_windows(slots, busy_windows, now_min)
     plan_id = secrets.token_hex(3)
 
     # Postponed tasks go last, then by priority, then shortest first.
     sorted_tasks = sorted(
-        tasks,
+        (task for task in tasks if str(task.get("id", "")) not in protected_task_ids),
         key=lambda t: (
             t.get("notBefore", 0) > now_min,
             -PRIORITY_WEIGHT.get(t.get("priority", "Med"), 1),
@@ -185,6 +198,8 @@ async def generate_schedule(
                     "end": minutes_to_time(end_m),
                     "duration": alloc,
                     "done": False,
+                    "running": False,
+                    "pinned": False,
                 }
             )
             # Keep the gap before a postponed task usable by later tasks.
@@ -206,4 +221,12 @@ async def generate_schedule(
     allocations.sort(key=lambda b: b["startMin"])
     if use_ai:
         allocations = await enrich_with_gemini(allocations)
-    return {"blocks": allocations, "unscheduled": unscheduled}
+
+    protected = [
+        dict(block)
+        for block in protected_blocks
+        if block.get("running") or block.get("pinned")
+    ]
+    result_blocks = protected + allocations
+    result_blocks.sort(key=lambda b: b["startMin"])
+    return {"blocks": result_blocks, "unscheduled": unscheduled}
