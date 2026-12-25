@@ -859,7 +859,7 @@
       })),
       busy: ScheduleProtection.busyBlocksForReplan(state.schedule, nowMin),
       protected: ScheduleProtection.protectedBlocksForReplan(state.schedule),
-      nowMin: Math.max(nowMin, notBeforeMin)
+      nowMin: ScheduleProtection.replanStartMinute(nowMin, notBeforeMin)
     };
     try {
       const { blocks, unscheduled } = await apiFetch("/api/schedule/generate", {

@@ -6,6 +6,7 @@ const {
   protectedBlocksForReplan,
   unprotectedTasksForReplan,
   busyBlocksForReplan,
+  replanStartMinute,
   createScheduleSnapshot,
   cancelSchedulePreview,
 } = require("../frontend/schedule-protection.js");
@@ -131,4 +132,9 @@ test("completed blocks with no occupied interval are not busy", () => {
   ];
 
   assert.deepEqual(busyBlocksForReplan(schedule, 700), []);
+});
+
+
+test("a rest boundary past midnight stays within today's final minute", () => {
+  assert.equal(replanStartMinute(1437, 1442), 1439);
 });

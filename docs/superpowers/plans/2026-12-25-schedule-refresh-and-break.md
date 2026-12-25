@@ -24,6 +24,7 @@
 - A saved completed block with no `completedAtMin` must not reserve time during replanning; cover in the busy-block tests in Task 1.
 - A completion before or after its planned end must free/use the correct interval and display the actual finish minute; cover in the busy-block tests and browser check in Task 1.
 - Scheduling after a completion must respect the five-minute minimum even when the clock minute is not on the scheduler's five-minute grid; inspect the scheduling request and resulting timeline in Task 1.
+- A rest boundary that crosses midnight must not send an invalid `nowMin` above `1439`; cover with the boundary test in Task 1.
 - Adding a task must refresh an already-populated schedule without moving its running or pinned blocks; cover with the detailed-form browser regression check in Task 1.
 - Existing one-sitting and short-task behavior must remain intact; cover with the existing scheduler test suite in Task 1.
 
@@ -40,7 +41,8 @@
 **Interfaces:**
 - `completedAtMin`: optional local minute-of-day number stored on a completed schedule block. Keep `endMin` as the planned end for existing history data.
 - `busyBlocksForReplan(schedule, nowMin)`: return busy intervals only for completed blocks with a valid `completedAtMin`, using `startMin` through `completedAtMin`; omit empty intervals and legacy completed blocks with no completion minute.
-- `replan({ silent = false, notBeforeMin = 0 } = {})`: send `nowMin: Math.max(nowMinutes(), notBeforeMin)` to the existing scheduling API.
+- `replanStartMinute(nowMin, notBeforeMin)`: return `Math.min(1439, Math.max(nowMin, notBeforeMin))` so the existing API receives a valid minute-of-day.
+- `replan({ silent = false, notBeforeMin = 0 } = {})`: use `replanStartMinute(nowMinutes(), notBeforeMin)` for the API's `nowMin`.
 
 - [ ] **Step 1: Reproduce the current behavior in the browser before changing code.**
   - Submit a task through the detailed task form while a schedule already exists; confirm no fresh schedule request is made.
@@ -51,6 +53,7 @@
   - Assert a completed block from minute `570` with planned end `600` and `completedAtMin: 605` blocks through minute `605`.
   - Assert a legacy completed block without `completedAtMin` produces no busy interval.
   - Assert a completion at or before `startMin` produces no non-positive busy interval.
+  - Assert a five-minute rest boundary past midnight is capped at minute `1439`.
 - [ ] **Step 3: Run the frontend state tests and confirm the new assertions fail** because completed blocks currently reserve their planned interval.
 
   Run: `node --test tests/test_frontend_scheduler_state.js`
@@ -65,7 +68,7 @@
 - [ ] **Step 6: Update `frontend/app.js`**:
   - After saving and rendering a task submitted through the detailed form, call `replan()` instead of `planIfEmpty()`.
   - When a block is marked Done, store `completedAtMin` from the current local minute; when it is marked not done, clear that value.
-  - On completion, call `replan({ notBeforeMin: completedAtMin + 5 })`. Keep the actual `nowMinutes()` value for recording completion; only the request's planning minute is moved to the rest boundary.
+  - On completion, call `replan({ notBeforeMin: completedAtMin + 5 })`. Keep the actual `nowMinutes()` value for recording completion; compute the request's planning minute with `replanStartMinute` so it stays within today's `0`–`1439` API range.
   - Keep `endMin` unchanged and display `completedAtMin` as the end of a newly completed block; retain the planned end for older completed blocks with no timestamp.
 - [ ] **Step 7: Verify the task form and completion flows in the browser.**
   - Add a detailed-form task while a schedule already exists; confirm the new task is considered and running/pinned blocks remain unchanged.

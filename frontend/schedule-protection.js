@@ -56,6 +56,10 @@
       }));
   }
 
+  function replanStartMinute(nowMin, notBeforeMin) {
+    return Math.min(24 * 60 - 1, Math.max(nowMin, notBeforeMin));
+  }
+
   function createScheduleSnapshot(schedule) {
     return schedule.map((block) => ({ ...block }));
   }
@@ -69,6 +73,7 @@
     protectedBlocksForReplan,
     unprotectedTasksForReplan,
     busyBlocksForReplan,
+    replanStartMinute,
     createScheduleSnapshot,
     cancelSchedulePreview,
   };
