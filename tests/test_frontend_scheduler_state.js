@@ -5,6 +5,7 @@ const {
   markRunningBlock,
   protectedBlocksForReplan,
   unprotectedTasksForReplan,
+  busyBlocksForReplan,
   createScheduleSnapshot,
   cancelSchedulePreview,
 } = require("../frontend/schedule-protection.js");
@@ -89,4 +90,20 @@ test("tasks covered by running or pinned blocks are not sent for replanning", ()
     unprotectedTasksForReplan(tasks, protectedBlocks),
     [{ id: "free-task", title: "Free work" }]
   );
+});
+
+
+test("completed blocks keep their full interval as busy time", () => {
+  const schedule = [
+    {
+      id: "completed-block",
+      startMin: 570,
+      endMin: 600,
+      done: true,
+    },
+  ];
+
+  assert.deepEqual(busyBlocksForReplan(schedule, 585), [
+    { startMin: 570, endMin: 600 },
+  ]);
 });

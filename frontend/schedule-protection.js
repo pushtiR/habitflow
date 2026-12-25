@@ -35,6 +35,20 @@
     return tasks.filter((task) => !protectedTaskIds.has(task.id));
   }
 
+  function busyBlocksForReplan(schedule, nowMin) {
+    return schedule
+      .filter(
+        (block) =>
+          block.done &&
+          Number(block.startMin) < Number(nowMin) &&
+          Number(block.endMin) > Number(block.startMin)
+      )
+      .map((block) => ({
+        startMin: Number(block.startMin),
+        endMin: Number(block.endMin),
+      }));
+  }
+
   function createScheduleSnapshot(schedule) {
     return schedule.map((block) => ({ ...block }));
   }
@@ -47,6 +61,7 @@
     markRunningBlock,
     protectedBlocksForReplan,
     unprotectedTasksForReplan,
+    busyBlocksForReplan,
     createScheduleSnapshot,
     cancelSchedulePreview,
   };

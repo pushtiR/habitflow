@@ -857,9 +857,7 @@
         notBefore: t.notBeforeDay === today ? t.notBefore : 0,
         noSplit: Boolean(t.noSplit)
       })),
-      busy: state.schedule
-        .filter((b) => b.done && b.startMin < nowMin)
-        .map((b) => ({ startMin: b.startMin, endMin: Math.min(b.endMin, nowMin) })),
+      busy: ScheduleProtection.busyBlocksForReplan(state.schedule, nowMin),
       protected: ScheduleProtection.protectedBlocksForReplan(state.schedule),
       nowMin
     };
