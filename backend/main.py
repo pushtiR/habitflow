@@ -143,11 +143,23 @@ class BusyItem(BaseModel):
     endMin: int = Field(ge=0, le=1440)
 
 
+class ProtectedBlockItem(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    taskId: str = Field(default="", max_length=64)
+    title: str = Field(min_length=1, max_length=140)
+    startMin: int = Field(ge=0, le=1440)
+    endMin: int = Field(ge=0, le=1440)
+    running: bool = False
+    pinned: bool = False
+    done: bool = False
+
+
 class ScheduleRequest(BaseModel):
     slots: list[SlotItem] = Field(max_length=50)
     tasks: list[TaskItem] = Field(max_length=50)
     busy: list[BusyItem] = Field(default_factory=list, max_length=100)
     nowMin: int = Field(default=0, ge=0, le=1439)
+    protected: list[ProtectedBlockItem] = Field(default_factory=list, max_length=100)
 
 
 class StatePayload(BaseModel):
@@ -256,6 +268,7 @@ async def create_schedule(
         now_min=payload.nowMin,
         busy=[b.model_dump() for b in payload.busy],
         use_ai=user is not None,
+        protected_blocks=[b.model_dump() for b in payload.protected],
     )
 
 

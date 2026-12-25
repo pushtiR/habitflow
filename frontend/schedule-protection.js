@@ -1,0 +1,42 @@
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) {
+    module.exports = api;
+  }
+  if (root) {
+    root.ScheduleProtection = api;
+  }
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  function markRunningBlock(schedule, nowMin) {
+    return schedule.map((block) => ({
+      ...block,
+      running: Boolean(
+        !block.done &&
+        Number(block.startMin) <= Number(nowMin) &&
+        Number(nowMin) < Number(block.endMin)
+      ),
+      pinned: Boolean(block.pinned),
+    }));
+  }
+
+  function protectedBlocksForReplan(schedule) {
+    return schedule.filter(
+      (block) => !block.done && (Boolean(block.running) || Boolean(block.pinned))
+    );
+  }
+
+  function createScheduleSnapshot(schedule) {
+    return schedule.map((block) => ({ ...block }));
+  }
+
+  function cancelSchedulePreview(_preview, snapshot, _save) {
+    return createScheduleSnapshot(snapshot);
+  }
+
+  return {
+    markRunningBlock,
+    protectedBlocksForReplan,
+    createScheduleSnapshot,
+    cancelSchedulePreview,
+  };
+});
